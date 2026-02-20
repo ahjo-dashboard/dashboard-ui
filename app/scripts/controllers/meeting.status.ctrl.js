@@ -113,6 +113,124 @@ angular.module('dashboard')
             return result;
         }
 
+        function getMeetingDetails(mtgItem) {
+            if (!angular.isObject(mtgItem)) {
+                $log.error("meetingStatusCtrl: getMeetingDetails invalid parameter:");
+                return;
+            }
+            $log.debug("meetingStatusCtrl.getMeetingDetails");
+            self.uiName = mtgItem[$rootScope.locProp('agencyName')] + (mtgItem.name ? ' ' + mtgItem.name : ''); // Check name to prevent displaying 'undefined' during loading
+            selectedTopicGuid = null;
+            activeTopicGuid = null;
+            StorageSrv.deleteKey(CONST.KEY.TOPIC);
+            self.stopEventPolling();
+            AhjoMeetingSrv.getMeeting(mtgItem.meetingGuid).then(function (response) {
+                $log.debug("meetingStatusCtrl.getMeetingDetails: done");
+                if (angular.isObject(response) && angular.isArray(response.objects) && response.objects.length) {
+                    self.mtgDetails = response.objects[0];
+                    self.isCityCouncil = self.mtgDetails.isCityCouncil;
+                    self.isSaliEnabled = self.mtgDetails.isSaliEnabled;
+                    if (self.mtgDetails.meetingStatus === CONST.MTGSTATUS.ACTIVE.stateId) {
+                        self.isMeetingActive = true;
+                    }
+                    else {
+                        self.isMeetingActive = false;
+                    }
+                    if (angular.isObject(self.mtgDetails) && angular.isArray(self.mtgDetails.topicList)) {
+                        // forward data from meeting item to meeting details
+                        self.mtgDetails.dbUserRole = mtgItem.dbUserRole;
+                        self.mtgDetails.dbUserPersonGuid = mtgItem.dbUserPersonGuid;
+
+                        angular.forEach(self.mtgDetails.topicList, function (t) {
+                            if (angular.isObject(t)) {
+                                // forward data from meeting details to topic
+                                t.dbUserRole = self.mtgDetails.dbUserRole;
+                                t.dbUserPersonGuid = self.mtgDetails.dbUserPersonGuid;
+                                t.userPersonGuid = self.mtgDetails.userPersonGuid;
+                                t.isCityCouncil = self.mtgDetails.isCityCouncil;
+                                t.showClassifiedDocs = self.mtgDetails.showClassifiedDocs;
+                                if (self.isMeetingActive) {
+                                    if (t.topicStatus === CONST.TOPICSTATUS.ACTIVE.stateId) {
+                                       self.isTopicActive = true;
+                                    }
+                                } 
+                                else {
+                                    self.isTopicActive = false;
+                                }
+                                // store active topic if any
+                                if (!activeTopicGuid && t.topicStatus === CONST.TOPICSTATUS.ACTIVE.stateId) {
+                                    activeTopicGuid = t.topicGuid;
+                                    if (self.mtgDetails.meetingStatus === CONST.MTGSTATUS.ACTIVE.stateId) {
+                                        if (t.topicStatus === CONST.TOPICSTATUS.ACTIVE.stateId) {
+                                            if (t.topicNumber === 1) {
+                                                self.firstTopicActive = true;
+                                            }   
+                                            else {
+                                                self.firstTopicActive = false;
+                                            }
+                                        }
+                                        else {
+                                            self.firstTopicActive = false;
+                                        }
+                                    }
+                                    else {
+                                        self.firstTopicActive = false;
+                                    }
+                                }
+                                else {
+                                    if (!activeTopicGuid && self.firstTopicActive) {
+                                        if (t.topicStatus === CONST.TOPICSTATUS.ACTIVE.stateId) {
+                                            if (t.topicNumber === 1) {
+                                                self.firstTopicActive = true;
+                                            }   
+                                            else {
+                                                self.firstTopicActive = false;
+                                            }
+                                        }
+                                        else {
+                                            self.firstTopicActive = false;
+                                        }
+                                    }
+                                }
+                            }
+                        }, this);
+
+                        if (!self.isMobile) {
+                            var storedTopic = StorageSrv.getKey(CONST.KEY.TOPIC);
+                            if (angular.isObject(storedTopic)) {
+                                selectedTopicGuid = storedTopic.topicGuid;
+                                storedTopic.isTopicActive = self.isTopicActive;
+                                storeTopic(storedTopic);
+                            }
+                            else {
+                                self.mtgDetails.topicList.forEach(function (topic) {
+                                    if (!selectedTopicGuid && self.canAccess(topic)) {
+                                        topic.isTopicActive = self.isTopicActive;
+                                        storeTopic(topic);
+                                    }
+                                }, this);
+                            }
+                        }
+
+                        lastEventId = self.mtgDetails.lastEventId;
+                        $rootScope.meetingStatus = self.mtgDetails.meetingStatus;
+                        self.startEventPolling();
+
+                        self.uiName = self.mtgDetails[$rootScope.locProp('meetingTitle')];
+                        var search = self.uiName.search(/\d+/);
+                        self.meetingname1 = self.uiName.substring(0, search);
+                        self.meetingname2 = self.uiName.substring(search);
+                        self.mtgDetails.meetingGuid = mtgItem.meetingGuid;
+                    }
+                }
+            }, function (error) {
+                $log.error("meetingStatusCtrl: getMeetingDetails: " + JSON.stringify(error));
+                self.error = error;
+            }).finally(function () {
+                self.loading = false;
+            });
+        }
+
         function meetingStatusChanged(event) {
             $log.debug("meetingStatusCtrl: meetingStatusChanged", arguments);
             if (angular.isObject(event) && angular.isObject(self.mtgDetails)) {
@@ -427,124 +545,6 @@ angular.module('dashboard')
             else {
                 $log.error("meetingStatusCtrl: getEvents invalid parameter:");
             }
-        }
-
-        function getMeetingDetails(mtgItem) {
-            if (!angular.isObject(mtgItem)) {
-                $log.error("meetingStatusCtrl: getMeetingDetails invalid parameter:");
-                return;
-            }
-            $log.debug("meetingStatusCtrl.getMeetingDetails");
-            self.uiName = mtgItem[$rootScope.locProp('agencyName')] + (mtgItem.name ? ' ' + mtgItem.name : ''); // Check name to prevent displaying 'undefined' during loading
-            selectedTopicGuid = null;
-            activeTopicGuid = null;
-            StorageSrv.deleteKey(CONST.KEY.TOPIC);
-            self.stopEventPolling();
-            AhjoMeetingSrv.getMeeting(mtgItem.meetingGuid).then(function (response) {
-                $log.debug("meetingStatusCtrl.getMeetingDetails: done");
-                if (angular.isObject(response) && angular.isArray(response.objects) && response.objects.length) {
-                    self.mtgDetails = response.objects[0];
-                    self.isCityCouncil = self.mtgDetails.isCityCouncil;
-                    self.isSaliEnabled = self.mtgDetails.isSaliEnabled;
-                    if (self.mtgDetails.meetingStatus === CONST.MTGSTATUS.ACTIVE.stateId) {
-                        self.isMeetingActive = true;
-                    }
-                    else {
-                        self.isMeetingActive = false;
-                    }
-                    if (angular.isObject(self.mtgDetails) && angular.isArray(self.mtgDetails.topicList)) {
-                        // forward data from meeting item to meeting details
-                        self.mtgDetails.dbUserRole = mtgItem.dbUserRole;
-                        self.mtgDetails.dbUserPersonGuid = mtgItem.dbUserPersonGuid;
-
-                        angular.forEach(self.mtgDetails.topicList, function (t) {
-                            if (angular.isObject(t)) {
-                                // forward data from meeting details to topic
-                                t.dbUserRole = self.mtgDetails.dbUserRole;
-                                t.dbUserPersonGuid = self.mtgDetails.dbUserPersonGuid;
-                                t.userPersonGuid = self.mtgDetails.userPersonGuid;
-                                t.isCityCouncil = self.mtgDetails.isCityCouncil;
-                                t.showClassifiedDocs = self.mtgDetails.showClassifiedDocs;
-                                if (self.isMeetingActive) {
-                                    if (t.topicStatus === CONST.TOPICSTATUS.ACTIVE.stateId) {
-                                       self.isTopicActive = true;
-                                    }
-                                } 
-                                else {
-                                    self.isTopicActive = false;
-                                }
-                                // store active topic if any
-                                if (!activeTopicGuid && t.topicStatus === CONST.TOPICSTATUS.ACTIVE.stateId) {
-                                    activeTopicGuid = t.topicGuid;
-                                    if (self.mtgDetails.meetingStatus === CONST.MTGSTATUS.ACTIVE.stateId) {
-                                        if (t.topicStatus === CONST.TOPICSTATUS.ACTIVE.stateId) {
-                                            if (t.topicNumber === 1) {
-                                                self.firstTopicActive = true;
-                                            }   
-                                            else {
-                                                self.firstTopicActive = false;
-                                            }
-                                        }
-                                        else {
-                                            self.firstTopicActive = false;
-                                        }
-                                    }
-                                    else {
-                                        self.firstTopicActive = false;
-                                    }
-                                }
-                                else {
-                                    if (!activeTopicGuid && self.firstTopicActive) {
-                                        if (t.topicStatus === CONST.TOPICSTATUS.ACTIVE.stateId) {
-                                            if (t.topicNumber === 1) {
-                                                self.firstTopicActive = true;
-                                            }   
-                                            else {
-                                                self.firstTopicActive = false;
-                                            }
-                                        }
-                                        else {
-                                            self.firstTopicActive = false;
-                                        }
-                                    }
-                                }
-                            }
-                        }, this);
-
-                        if (!self.isMobile) {
-                            var storedTopic = StorageSrv.getKey(CONST.KEY.TOPIC);
-                            if (angular.isObject(storedTopic)) {
-                                selectedTopicGuid = storedTopic.topicGuid;
-                                storedTopic.isTopicActive = self.isTopicActive;
-                                storeTopic(storedTopic);
-                            }
-                            else {
-                                self.mtgDetails.topicList.forEach(function (topic) {
-                                    if (!selectedTopicGuid && self.canAccess(topic)) {
-                                        topic.isTopicActive = self.isTopicActive;
-                                        storeTopic(topic);
-                                    }
-                                }, this);
-                            }
-                        }
-
-                        lastEventId = self.mtgDetails.lastEventId;
-                        $rootScope.meetingStatus = self.mtgDetails.meetingStatus;
-                        self.startEventPolling();
-
-                        self.uiName = self.mtgDetails[$rootScope.locProp('meetingTitle')];
-                        var search = self.uiName.search(/\d+/);
-                        self.meetingname1 = self.uiName.substring(0, search);
-                        self.meetingname2 = self.uiName.substring(search);
-                        self.mtgDetails.meetingGuid = mtgItem.meetingGuid;
-                    }
-                }
-            }, function (error) {
-                $log.error("meetingStatusCtrl: getMeetingDetails: " + JSON.stringify(error));
-                self.error = error;
-            }).finally(function () {
-                self.loading = false;
-            });
         }
 
         function getMotions(aMtg) {
@@ -898,11 +898,11 @@ angular.module('dashboard')
 
         self.presentButtonClicked = function presentButtonClickedFn() {
             $log.debug("meetingCtrl.presentButtonClicked: ", arguments);
-            AhjoMeetingSrv.updateDataToSali("L").then(function (resp) {
+            AhjoMeetingSrv.updateDataToSali("L").then(function () {
                 $log.debug("meetingDetailsCtrl.updatePersonPresent: result=", arguments);
             }, function (error) {
                 Utils.processAhjoError(error);
-            }).finally(function () {
+            }).finally(function (dlg) {
                 DialogUtils.close(dlg);
             });
         };

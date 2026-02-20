@@ -140,6 +140,10 @@ angular.module('dashboard')
                 parseDocStatuses();
             }
 
+            function filterOutLetters(aItem) {
+                return angular.isObject(aItem) && !(angular.equals(aItem.DocumentType, CONST.ESIGNTYPE.LETTER.value));
+            }
+
             function getOpen() {
                 $log.debug("adOpenSignreqs: SigningOpenApi.query open");
                 self.loadingOpen = true;
@@ -180,10 +184,6 @@ angular.module('dashboard')
 
             function filterPolicymakerMajors(aItem) {
                 return angular.isObject(aItem) && (aItem.DocumentType === CONST.ESIGNTYPE.POLICYMAKER_MAJOR.value);
-            }
-
-            function filterOutLetters(aItem) {
-                return angular.isObject(aItem) && !(angular.equals(aItem.DocumentType, CONST.ESIGNTYPE.LETTER.value));
             }
 
             function cmpDate(a, b) {

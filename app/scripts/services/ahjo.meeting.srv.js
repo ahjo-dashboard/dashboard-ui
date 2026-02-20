@@ -27,7 +27,7 @@ angular.module('dashboard')
             }
         });
     }])
-    .service('AhjoMeetingSrv', ['$log', '$http', 'ENV', '$q', '$timeout', 'Utils', 'CONST', 'MotionResource', 'MotionResourceSubmit', function ($log, $http, ENV, $q, $timeout, Utils, CONST, MotionResource, MotionResourceSubmit) {
+    .service('AhjoMeetingSrv', ['$log', '$http', 'ENV', '$q', '$timeout', 'Utils', 'CONST', 'MotionResource', 'MotionResourceSubmit', 'StorageSrv', '$state', function ($log, $http, ENV, $q, $timeout, Utils, CONST, MotionResource, MotionResourceSubmit, StorageSrv, $state) {
         $log.log("AhjoMeetingSrv: SERVICE");
         var self = this;
 
@@ -252,6 +252,7 @@ angular.module('dashboard')
                     // Setting TESTENV_USERID to store doesn't reflect the userid used by backend if in some error cases if response doesn't include a  Set-Cookie or similar issue.
                     // That might happen e.g. due to backend completing 200OK but rejecting bad arguments for the request.
                     // Result would be client thinking user was set successfully but in fact userid authenticated by backend would be used.
+                    //Kommentoitu 15.11.2024 MHa, kommentit otettu pois 18.11.2024
                     StorageSrv.setKey(CONST.KEY.TESTENV_USERID, self.data.selection);
 
                     $state.go(CONST.APPSTATE.HOME).finally(function () {
