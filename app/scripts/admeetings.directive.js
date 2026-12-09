@@ -158,8 +158,9 @@ angular.module('dashboard')
                 //if (self.data instanceof Object && self.data.objects instanceof Array) {
                     for (var i = 0; i < self.data.length; i++) {
                         var item = self.data[i].meeting;
-                        if (y < item.lastEventId)
+                        if (y < item.lastEventId) {
                             y = item.lastEventId;
+                        }
                         if (angular.isObject(item) && item.meetingGuid) {
                             // Listening events only for active meetings
                             if (item.state < 5) {
