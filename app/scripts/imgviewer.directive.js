@@ -24,6 +24,8 @@ app.directive('dbImgviewer', function () {
         self.imgZoomMax = 1000;
         self.imgZoomMin = 1;
         self.zoomStep = 10;
+        $scope.higherresolution = { value: false };
+        self.resolutionChanged = false;
 
         self.imgEvent = function (data) {
             $log.debug("dbImgviewer.imgEvent: result=" + data.status);
@@ -106,7 +108,7 @@ app.directive('dbImgviewer', function () {
         }
 
         self.pageChanged = function (page) {
-            $log.debug("dbImgviewer.pageChanged: " + page);
+            $log.debug("dbImgviewer.pageChanged: " + page + " $scope.higherresolution.value " + $scope.higherresolution.value );
 
             if (!angular.isNumber(page) || (page < 1) || (page > self.pages.length)) {
                 $log.log("dbImgviewer.pageChanged: bad argument, ignored");
@@ -117,9 +119,19 @@ app.directive('dbImgviewer', function () {
             self.pageData = self.pages[page - 1];
             var p = self.pageData;
 
-            if (angular.isObject(p) && (!angular.isObject(p.obj) || !angular.isString(p.obj.fileContents) || !p.obj.fileContents.length)) {
+            if (angular.isObject(p) && (!angular.isObject(p.obj) || !angular.isString(p.obj.fileContents) || !p.obj.fileContents.length) || this.resolutionChanged) {
+                var pageUrlHighRes = "";
+                if ($scope.higherresolution.value) {
+                    $log.log("dbImgviewer.highResolution: KORKEA $scope.higherresolution " + $scope.higherresolution);
+                    pageUrlHighRes = p.pageUrl.replace("res=false", "res=high");
+                }
+                else {
+                    $log.log("dbImgviewer.highResolution: NORMAALI $scope.higherresolution " + $scope.higherresolution);
+                    pageUrlHighRes = p.pageUrl.replace("res=high", "res=false");
+                }
                 self.loadingImg = true;
-                getFile(p.pageUrl).then(function (response) {
+                getFile(pageUrlHighRes).then(function (response) {
+                    p.pageUrl = pageUrlHighRes;
                     validatePageResponse(p, response);
                 }, function (error) {
                     $log.error("dbImgviewer.pageChanged: error=" + JSON.stringify(error));
@@ -136,6 +148,66 @@ app.directive('dbImgviewer', function () {
                 self.zoomLvl = tmp;
             }
         };
+
+        //higherResolution picture wanted
+        self.highResolution = function (page) {
+            $log.debug("dbImgviewer.highResolution: " + page + " $scope.higherresolution.value " + $scope.higherresolution.value);
+
+            if (!angular.isNumber(page) || (page < 1) || (page > self.pages.length)) {
+                $log.log("dbImgviewer.highResolution: bad argument, ignored");
+                return;
+            }
+
+            self.currPage = page;
+            self.pageData = self.pages[page - 1];
+            var p = self.pageData;
+
+            if (angular.isObject(p)) {
+                var pageUrlHighRes = "";
+                if ($scope.higherresolution.value) {
+                    $log.log("dbImgviewer.highResolution: KORKEA $scope.higherresolution " + $scope.higherresolution);
+                    pageUrlHighRes = p.pageUrl.replace("res=false", "res=high");
+                    this.resolutionChanged = true;
+                }
+                else {
+                    $log.log("dbImgviewer.highResolution: NORMAALI $scope.higherresolution " + $scope.higherresolution);
+                    pageUrlHighRes = p.pageUrl.replace("res=high", "res=false");
+                    this.resolutionChanged = true;
+                }
+                self.loadingImg = true;
+                $log.debug("dbImgviewer.highResolution, new url: " + pageUrlHighRes);
+                getFile(pageUrlHighRes).then(function (response) {
+                    p.pageUrl = pageUrlHighRes;
+                    validatePageResponse(p, response);
+                }, function (error) {
+                    $log.error("dbImgviewer.highResolution: error=" + JSON.stringify(error));
+                }).finally(function () {
+                    self.loadingImg = false;
+                });
+            }
+        };
+        /*function highResolution() {
+            $log.debug("dbImgviewer.highResution: " + aUrl);
+            var d = $q.defer();
+
+            if (!angular.isString(aUrl) || !aUrl.length) {
+                d.reject('dbImgviewer.getFile: bad url');
+            } else {
+                $http({
+                    method: 'GET',
+                    cache: true,
+                    url: aUrl
+                }).then(function (response) {
+                    $log.debug("dbImgviewer.getFile: done");
+                    d.resolve(response.data);
+                }, function (error) {
+                    $log.error("mgViewer.getFile: error=", arguments);
+                    d.reject(error);
+                });
+            }
+
+            return d.promise;
+        }*/
 
         $scope.$watch(function () {
             return self.fileConf;

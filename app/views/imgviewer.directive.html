@@ -56,6 +56,10 @@
                     <div class="db-glyph db-glyph-sm" ng-include="'images/glyph-zoom-in.svg'"></div>
                 </button>
                 </div>
+
+                <div class="checkbox">
+                    <label><input type="checkbox" ng-click="c.highResolution(c.currPage)" ng-model="higherresolution.value">{{'STR_HIGHER_RESOLUTION' | translate}}</label>
+                </div>
             </div>
         </div>
     </div>

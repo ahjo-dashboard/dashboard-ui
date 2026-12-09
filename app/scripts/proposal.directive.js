@@ -335,7 +335,7 @@ angular.module('dashboard')
                 if (angular.isObject(self.uiProposal)) {
                     self.proposalType = self.proposalTypeModel;
                     // Ponsilla vakioteksti
-                    if (self.proposalType == '7') {
+                    if (self.proposalType === '7') {
                         if ($rootScope.dbLang === "sv"){
                             self.editorText = 'Stadsfullmäktige föreslår att man reder ut möjligheten ';
                         }

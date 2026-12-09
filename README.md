@@ -1,4 +1,4 @@
-### Ahjo dashboard-ui
+### Ahjo dashboard-ui/Kokous ja allekirjoitussovellus
 
 Responsive web front-end for accessing certain representative IT services of the City of Helsinki.
 Implemented using Javascript, Angular 1 and Bootstrap 3.
@@ -48,12 +48,12 @@ Implemented using Javascript, Angular 1 and Bootstrap 3.
 
 * If a local `grunt` is not found in project folder run `npm i grunt` there (`npm i` should have done it)
 * If `compass` is not found
-  * Install `ruby` <http://rubyinstaller.org/downloads/>, and be sure to check "Add ruby executables to your PATH" !
-  * install compass: `gem install compass`
+  * Install `ruby` <http://rubyinstaller.org/downloads/>, and be sure to check "Add ruby executables to your PATH" ! -> Not in use anymore Dec 2026/MHa
+  * install compass: `gem install compass` -> replaced by sass Dec 2026/MHa
 * If on `grunt` run an indirect npm dependency is missing install it, e.g. "npm i serve-static --save-dev", and be sure to commit the `package.json` update
 * For `grunt` toolchain issues: on access rights you may have to use node version < 5.7
 * Development on Windows environment
-  * ruby/compass not installed by default, install separately
+  * ruby/compass not installed by default, install separately -> compass replaced by sass Dec 2026/MHa
   * If using a "git command prompt" check where it installs packages. It's better to do all the package and grunt operations in an "Administrator command prompt".
 
 ### Some key files
