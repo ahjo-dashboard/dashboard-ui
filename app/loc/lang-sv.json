@@ -214,5 +214,6 @@
     "STR_HELP_BELL": "Vyernas viktigaste uppgifter uppdateras automatiskt. Vissa uppdaterade uppgifter accentueras med den här ikonen. Exempelvis visas ikonen i ärendelistan om nya förslag publiceras i ärendet.",
     "STR_AGENDA_UPDATED": "Föredragningslistan har uppdaterats på servern. Välj 'Stäng' för att uppdatera webbsidan.",
     "STR_CNFM_SUBMIT_FIFTH_GROUPMOTION": "Antalet gruppmotioner för din grupp har uppfyllts. Motionen kan därför inte behandlas som en gruppmotion. Vill du trots allt lämna motionen?",
-    "STR_CNFM_SUBMIT_MOTION": "Vill du verkligen lämna in motionen?*"
+    "STR_CNFM_SUBMIT_MOTION": "Vill du verkligen lämna in motionen?",
+    "STR_HIGHER_RESOLUTION": "Högre resolution"
 }
