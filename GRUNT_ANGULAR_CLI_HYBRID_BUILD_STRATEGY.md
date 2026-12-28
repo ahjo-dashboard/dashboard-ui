@@ -1,145 +1,143 @@
 # Grunt + Angular CLI hybrid build strategy
 
-## Objective
+## Objective and current status
 
-Keep the existing AngularJS/Grunt production build independently usable while Angular CLI builds and ships new Angular features over a long migration. Grunt remains the legacy build and deployment orchestrator; Angular CLI owns only the Angular workspace. The two build outputs are assembled into one deployable application without feeding Angular bundles through legacy transforms.
+Keep the AngularJS/Grunt production build independently usable while Angular CLI builds and ships new Angular features during a gradual migration. Grunt remains the legacy build and deployment orchestrator; Angular CLI owns the Angular workspace. The two outputs are assembled into one deployment without running Angular bundles through legacy transforms.
 
-The current target is Angular 22.x with the browser AngularJS runtime left at 1.5.11. Do not change the AngularJS runtime or the root build toolchain as a prerequisite to introducing the Angular build.
+The browser AngularJS runtime remains **1.5.11** and the Angular workspace uses **Angular 22.3.3** with `@angular/upgrade` and `UpgradeModule`.
 
-## Current Grunt pipeline
-
-The pipeline in [`Gruntfile.js`](Gruntfile.js) is environment-oriented and should be treated as the current production baseline:
-
-- `ngconstant:<env>` writes the environment-specific `app/scripts/app.env.js`. Tasks such as `build:dev` and `build:prod` run it before lint, test, and build.
-- `build` cleans `.tmp` and `dist`, runs `wiredep`, prepares usemin from [`app/index.html`](app/index.html), builds Sass/images, creates the AngularJS template cache, concatenates legacy scripts, annotates them, copies assets, minifies/revisions them, rewrites usemin references, and minifies HTML.
-- The two usemin blocks in `app/index.html` separate Bower vendor files from application scripts. `wiredep` also updates these blocks from `bower.json`.
-- `serve` cleans `.tmp`, runs `wiredep` and Sass tasks, then serves `.tmp`, Bower components, and `app`. Its existing watch targets do not include Angular source.
-- `test` cleans `.tmp`, runs `wiredep`, Sass, and the Karma/Jasmine suite using PhantomJS.
-- `copy:dist` copies the legacy app, locale JSON, and Bootstrap fonts. It does not currently package an Angular CLI output.
-- `preparedeploy` runs the optional custom post-build script and compresses `dist`; it must run after Angular assets have been assembled.
-
-The key boundaries are therefore the host page, Grunt's `clean:dist`/`.tmp` behavior, usemin's HTML blocks, `copy:dist`, and the point at which the deployment archive is created.
-
-## Recommended ownership and output contract
-
-```text
-AngularJS source + Bower assets ── Grunt legacy build ──┐
-                                                       ├── dist/ (one deployment)
-Angular source + npm lockfile ── Angular CLI build ─────┘
-```
-
-- Keep [`app/index.html`](app/index.html) as the canonical legacy host template. The legacy-only build keeps its `ng-app`; the hybrid build creates a transformed copy for `dist/index.html` with automatic bootstrap removed. Each deployed artifact still has one host page.
-- Keep Angular source, `package.json`, and `package-lock.json` under `angular/`; do not add Angular CLI dependencies to Bower or the root legacy dependency graph.
-- Let Angular CLI emit a self-contained browser build under `angular/dist/` (verify the CLI's actual `browser/` subdirectory for the selected builder).
-- Copy that output to `dist/angular/`. Keep all Angular runtime files, lazy chunks, styles, and assets together under that path.
-- Keep the AngularJS vendor and application bundles in their existing locations, such as `dist/scripts/vendor.js` and `dist/scripts/scripts.js`.
-- Add only a small integration boundary: Angular bootstrap, route/component registration where required, an asset reference/injection point, and the Grunt tasks that build/copy those assets.
-
-This separation means `grunt build` can remain a usable legacy-only build while a new hybrid build task composes both outputs.
-
-## Build/task strategy
-
-### Phase 0: preserve a known-good legacy build
-
-1. Capture the output and smoke-test results for the current environment-specific task, for example `grunt build:dev`.
-2. Keep the existing `build`, `build:<env>`, `serve`, `test`, and `preparedeploy` task behavior unchanged initially. In particular, do not remove `ng-app` from the source host used by the legacy-only build.
-3. Keep the Angular CLI workspace lockfile and Node requirements separate. Angular 22 currently requires a modern Node/TypeScript toolchain; the root manifest contains legacy Grunt/Karma/PhantomJS tooling and an old Angular CLI beta dependency.
-4. Establish a distinct Angular CLI build/test command and confirm it works before wiring it into Grunt.
-
-### Phase 1: independent Angular build
-
-- Create an Angular 22 CLI workspace under `angular/`, with an NgModule-based hybrid entry point using `UpgradeModule`.
-- Build Angular code only. Do not import or bundle another AngularJS runtime; the host page supplies the existing Bower AngularJS 1.5.11 runtime once.
-- Direct Angular CLI output to `angular/dist/` so Grunt's `clean:server` and `clean:dist` operations on `.tmp` do not delete it.
-- Keep the CLI-generated `index.html` as build metadata/input only; it is not deployed.
-- Configure Angular's global styles to avoid reimporting Bootstrap 3 or the existing application-wide Sass bundle. Keep Angular component styles encapsulated where practical.
-
-### Phase 2: local development
-
-The current Grunt server already serves `.tmp` and `app`, but not `angular/dist`. Add an explicit static mount for the Angular browser output, for example:
-
-```js
-connect().use(
-    '/angular',
-    serveStatic('./angular/dist/browser')
-)
-```
-
-Use the actual Angular CLI output directory if it differs. Start a separate `grunt serve:hybrid` task and Angular CLI watch/build process; leave the existing `grunt serve` behavior unchanged. The hybrid serve task should copy/transform the host into `.tmp/index.html`, remove `data-ng-app` in that copy, and add Angular entry references there. Since the existing middleware serves `.tmp` before `app`, it can serve the generated hybrid host while the source `app/index.html` remains untouched. Run Angular CLI output outside `.tmp` so Grunt cleanup cannot delete it.
-
-Load Angular browser assets from the generated hybrid host, outside the legacy `build:js` usemin block. Preserve Angular CLI attributes such as `type="module"`. Load the Angular entry after the AngularJS runtime and application scripts have registered their modules, and start the hybrid bootstrap only once. The legacy host retains `data-ng-app="dashboard"`; only the generated hybrid host removes it, so automatic and programmatic bootstrapping are never active together.
-
-### Phase 3: distribution assembly
-
-Add a new opt-in hybrid orchestration task rather than changing the legacy task graph first. For example:
-
-```text
-build:hybrid:<env>
-  build:<env>              # existing env generation, lint, tests, and Grunt dist build
-  angular:build            # Angular CLI production build
-  copy:angular             # angular/dist browser output -> dist/angular
-  inject:angular-assets    # merge Angular entry scripts/styles into dist/index.html
-  hybrid:verify            # validate references and required output files
-```
-
-Sequence details:
-
-1. Run the existing environment-specific Grunt task first. It invokes `ngconstant:<env>`, tests, and the legacy `build`, including `clean:dist`.
-2. Run Angular CLI after the legacy `clean:dist`; that task deletes `.tmp`, so an Angular output placed there before the Grunt build would be lost.
-3. Copy the full Angular browser output, including lazy chunks and assets, into `dist/angular/`.
-4. Generate the hybrid `dist/index.html` from the copied legacy host by removing `ng-app` and injecting Angular script/style references outside the legacy usemin blocks. A small Grunt task can read the Angular CLI-generated index/manifest and prefix its paths with `angular/`.
-5. Preserve module/defer/crossorigin attributes emitted by the CLI. Keep Angular bundles out of `concat`, `ngAnnotate`, `uglify`, `filerev`, and usemin's legacy JS flow.
-6. Run HTML minification on the final hybrid host if required, then run `preparedeploy` so custom packaging and the zip include both builds.
-
-For an initial PoC, deterministic Angular filenames can simplify integration. For a sustained production pipeline, prefer Angular CLI hashed names with a generated asset manifest/script fragment; do not hard-code hashed filenames in source HTML. The Angular CLI index must never replace the legacy host index.
-
-### Environment configuration
-
-`ngconstant:<env>` is currently the source of truth for legacy `ENV` and `G_APP`. Do not maintain a second handwritten copy of API URLs or environment settings in Angular.
-
-- If the first Angular feature needs only page-local state, keep it independent of environment data.
-- When Angular needs legacy configuration, expose the existing AngularJS `ENV` through a typed upgrade adapter at runtime, or generate one shared environment artifact consumed by both frameworks.
-- If an Angular build consumes an environment-specific generated file, ensure the selected `ngconstant:<env>` runs first and add that dependency to the hybrid task. Avoid baking secrets into Angular bundles.
-
-## Routing/build boundary
-
-The build pipeline must support both steps of the routing migration:
-
-1. **Initial coexistence:** existing UI-Router 0.2.18 remains the owner of all current states. A thin legacy route/template can host a downgraded Angular component; the Angular page itself stays in Angular. This avoids changing route behavior just to integrate the new build.
-2. **Angular-owned states, when needed:** replace the old router runtime with a compatible `@uirouter/angular-hybrid` stack in a separately tested change. Do not load both old and hybrid UI-Router runtimes. Keep existing AngularJS state declarations working, adapt transition-event hooks, and register Angular states in the Angular build.
-
-The asset pipeline must not decide routing ownership. It should package both frameworks' bundles and preserve one shared host page and one router strategy.
-
-## Testing and CI
-
-Keep test concerns separate and add an integration gate:
-
-- `legacy-test`: current `grunt test`, still using the Bower AngularJS runtime and Karma suite.
-- `angular-test`: Angular CLI unit/type/template checks in a modern supported browser/toolchain.
-- `hybrid-smoke`: serve the assembled distribution and verify bootstrap, an Angular page, representative AngularJS routes, reload/deep links, browser history, and no duplicate runtime/bootstrap errors.
-- `hybrid-build`: build the environment-specific legacy output, build Angular, assemble the single `dist`, then run smoke tests before compression/deployment.
-
-The current PhantomJS runner is not an adequate browser test for Angular 22. Keep it for legacy tests if needed, but run the hybrid integration smoke test in a maintained browser.
-
-Because Angular 22's Node requirements are newer than the legacy toolchain's baseline, first test whether both builds run under one supported Node version. If not, use separate CI jobs/steps with pinned Node versions, pass the Angular output as an artifact, and assemble it with the legacy `dist` before deployment. Ensure only one final packaging stage can publish the combined artifact.
-
-## Migration phases and exit gates
-
-| Phase | Change | Exit gate |
+| Area | Status | Evidence / boundary |
 |---|---|---|
-| 0. Baseline | Record Grunt task outputs, environment variants, route smoke tests, and current asset names. | Existing `build:<env>` remains reproducible. |
-| 1. Isolated CLI | Add Angular workspace and independent build/test commands. | CLI build leaves Grunt files and Bower state untouched. |
-| 2. Hybrid bootstrap | Add `UpgradeModule`; remove auto-bootstrap only in the hybrid host configuration. | Existing AngularJS app starts once and all baseline routes pass. |
-| 3. Dual-output dev | Serve Angular output alongside `.tmp` and `app`; use a separate watch process. | Angular edits refresh without breaking Grunt watch, tests, or cleanup. |
-| 4. Combined distribution | Add opt-in hybrid build/copy/asset-injection tasks. | Final `dist` contains both bundles; legacy files are unchanged by Angular transformations. |
-| 5. Incremental migration | Add Angular components/routes as small slices under the established output contract. | Each slice passes legacy, Angular, and hybrid regression checks before deployment. |
+| Hybrid development POC | Verified | AngularJS and Angular run together using ngUpgrade; the Angular component rendered in an AngularJS view and was interactive. Some existing AngularJS navigation was manually exercised. |
+| Legacy-only production build | Verified | `grunt build:legacy:prod` succeeds; its `dist` package was tested in a browser. |
+| Hybrid production build | Verified | `grunt build:hybrid:prod` succeeds and copies Angular browser bundles to `dist/angular/browser`. |
+| Hybrid distribution, local | Verified | The assembled hybrid `dist` was tested locally. |
+| Deployment packaging | Verified | A deployment package was created and installed in a test environment. Initial testing there was successful. |
+| Comprehensive regression / production readiness | Not verified | Broad route, browser, environment, operational, and release regression testing has not been completed. Do not treat the current results as production-readiness approval. |
 
-Keep `grunt build:<env>` available as a rollback path until the combined build has passed release validation for every deployment environment.
+These are reported test results, not a claim that this documentation update reran builds or tests.
+
+## Current implementation and task execution order
+
+The implementation is in [`Gruntfile.js`](Gruntfile.js), [`angular/angular.json`](angular/angular.json), [`angular/package.json`](angular/package.json), and [`angular/src/main.ts`](angular/src/main.ts).
+
+### Legacy-only production build
+
+```bash
+grunt build:legacy:prod
+```
+
+The task runs, in order:
+
+1. `build:prod`: `ngconstant:prod`, `newer:jshint`, `test`, then `build`.
+2. `test`: cleans `.tmp`, wires Bower dependencies, builds styles, starts the test server, and runs Karma.
+3. `build`: cleans `.tmp` and `dist`, wires dependencies, prepares usemin, builds/copies legacy assets, runs legacy transforms, rewrites references, and minifies HTML.
+4. `legacy:restoreAngularJsBootstrap`: adds `data-ng-app="dashboard"` to the built host and removes the Angular module script references, checking that each expected Angular entry reference was present once before removal.
+
+The resulting `dist` is the rollback/legacy-only artifact. The source host is not rewritten by the restore task; it transforms the built `dist/index.html`.
+
+### Hybrid production build
+
+```bash
+grunt build:hybrid:prod
+```
+
+This runs the same `build:prod` sequence first, including its legacy test/build steps and `clean:dist`, then runs `hybrid:assemble`:
+
+1. `exec:angular_build` invokes `npm --prefix angular run build:production -- --output-hashing=none`.
+2. Angular CLI writes its browser output under `.tmp/angular/browser`.
+3. `copy:angular` copies that browser output to `dist/angular/browser`, excluding Angular CLI's generated `index.html`.
+4. `hybrid:verify` checks for `dist/angular/browser/main.js` and `dist/angular/browser/polyfills.js`.
+
+The production Angular command runs **after** Grunt's clean and legacy build, so the Angular output is not removed by `clean:dist`. Grunt does not concatenate, annotate, minify, revision, or usemin-rewrite the copied Angular bundles.
+
+`build:hybrid:prod` is the implemented and tested environment-specific hybrid wrapper. Hybrid wrappers for other environments are planned, not implemented. Existing `ngconstant` environment configurations remain available through the legacy Grunt build tasks; this does not mean other hybrid builds or deployment environments have been validated.
+
+The hybrid host is the legacy host copied by the ordinary Grunt build. It has no AngularJS auto-bootstrap attribute and contains module references to `/angular/browser/polyfills.js` and `/angular/browser/main.js`. `main.ts` registers the downgraded Angular component on the existing `dashboard` AngularJS module, starts the Angular module, then starts AngularJS through `UpgradeModule.bootstrap(document.body, ['dashboard'])`. The legacy-only post-build task restores AngularJS auto-bootstrap and strips those module references.
+
+### Development workflow
+
+The reported hybrid development POC used the Grunt development server and Angular CLI watch build:
+
+```bash
+grunt serve
+npm --prefix angular run watch
+```
+
+These are separate processes. Grunt's `serve` task cleans `.tmp` at startup, and Angular CLI writes its watch output inside `.tmp/angular/browser`; the recommended startup order is to start `grunt serve` before the Angular watch process. If Grunt cleans `.tmp` after the watch output is generated, rerun the watch build. The host loads the browser bundles from `/angular/browser/`. Existing `grunt serve` behavior is otherwise unchanged.
+
+### Angular output and bundle contract
+
+- `angular/angular.json` sets `outputPath` to `../.tmp/angular`; the application builder emits browser files in the `browser` subdirectory.
+- The production configuration specifies hashed output by default, but the Grunt production integration explicitly passes `--output-hashing=none`. The current host therefore references the stable `polyfills.js` and `main.js` names.
+- `copy:angular` copies all files under `.tmp/angular/browser` except `index.html`, preserving any additional browser output alongside the entry bundles.
+- The Angular CLI-generated index is not the deployment host. Grunt's legacy `app/index.html` remains the shared host template.
+- Angular assets remain outside the legacy usemin blocks and transforms. Avoid adding Angular CLI bundles to legacy `concat`, `ngAnnotate`, `uglify`, `filerev`, or usemin inputs.
+- The current `hybrid:verify` is intentionally narrow: it checks for the two entry bundle files, not all references, chunks, or runtime behavior.
+
+## Environment configuration and packaging
+
+`ngconstant` generates `app/scripts/app.env.js`. Its default configuration reads `conf/app.env.default.json`; named Grunt configurations such as `prod`, `dev`, and test/deployment variants read their corresponding `custom/conf/app.env.<name>.json` files. In particular, `build:prod` runs `ngconstant:prod` before lint, tests, and the Grunt build. Keep environment values out of this document and do not duplicate them in Angular source.
+
+At present, this is the legacy AngularJS environment-configuration path. If an Angular feature needs the same values, prefer a typed runtime adapter over the upgraded AngularJS `ENV` or another explicit shared boundary. Do not assume Angular CLI receives `ngconstant` values simply because Grunt generated `app.env.js`; the Angular build runs later and does not currently have an environment-specific Angular configuration step. Never bake secrets into browser bundles.
+
+To package whichever build was assembled most recently, the verified command is:
+
+```bash
+npm exec -- grunt compress:project
+```
+
+The configured `compress:project` target archives the contents of `dist` as `dist.zip`. For a hybrid deployment, run packaging after `grunt build:hybrid:prod`; for a legacy-only package, run it after `grunt build:legacy:prod`.
+
+**Current limitation:** `custom/tools/postbuild.sh` was absent. `grunt preparedeploy` failed because `grunt-exec` attempted to execute an empty command for the post-build step. Packaging succeeded with the `compress:project` command above; do not rely on `preparedeploy` while the script is absent.
+
+## Verified results versus remaining validation
+
+### Verified
+
+- The AngularJS 1.5.11 and Angular 22.3.3 development POC works with ngUpgrade.
+- `grunt build:legacy:prod` succeeds and its legacy-only `dist` package works in a browser.
+- `grunt build:hybrid:prod` succeeds and copies Angular production bundles to `dist/angular/browser`.
+- The assembled hybrid distribution has been tested locally.
+- A deployment package was installed in a test environment; initial testing there was successful.
+
+### Not established yet
+
+- Comprehensive regression coverage for all routes, views, roles, browsers, and deployment environments.
+- Full acceptance of the test-environment deployment or production readiness.
+- CI/CD reproducibility, clean-machine installation, rollback procedures, and operational monitoring.
+- Angular CLI unit-test coverage or a maintained-browser automated hybrid smoke suite.
+- Angular/AngularJS service injection, broad change-detection interactions, and all component lifecycle cases.
+- That every Angular asset reference, lazy chunk, or future emitted file is validated by `hybrid:verify`.
+- That packaging and any custom post-build behavior are validated for every deployment target.
+
+The existing Grunt Karma test task remains the legacy suite; it is not comprehensive hybrid browser coverage. The successful production builds and initial test-environment checks reduce build/integration uncertainty, but do not replace the remaining regression and release checks.
+
+## Architecture boundaries and remaining risks
+
+- **Bootstrap ownership:** the hybrid host must use programmatic `UpgradeModule.bootstrap` and must not also use AngularJS auto-bootstrap. The legacy-only output intentionally restores `data-ng-app` and removes the Angular module scripts.
+- **Legacy runtime:** AngularJS 1.5.11 is end-of-life; the hybrid is a migration bridge, not a long-term framework support strategy.
+- **Environment configuration:** `ngconstant` updates only the legacy AngularJS environment module. Future Angular use needs an explicit shared runtime configuration contract.
+- **Asset integrity:** Angular assets must stay intact after CLI output and copying. The existing verification only asserts the two entry files exist; add reference/chunk checks if output complexity grows.
+- **Routing:** existing UI-Router 0.2.18 remains the owner of current states. Hosting downgraded Angular components from legacy views is the current coexistence approach. Moving state ownership to Angular or adopting `@uirouter/angular-hybrid` is a separate migration and must not load competing router runtimes.
+- **Toolchains:** Angular dependencies and scripts remain under `angular/`, separate from the legacy root dependency graph. Validate the required Node/npm setup in the actual CI and deployment-build environment rather than assuming a single toolchain.
+- **Distribution:** `dist` is cleared by the legacy build. Always complete the selected legacy or hybrid build before invoking deployment packaging, and do not package a stale or partially assembled `dist`. `preparedeploy` currently fails when `custom/tools/postbuild.sh` is absent; use the verified `compress:project` command to package `dist`.
+
+## Recommended next steps
+
+1. Run a comprehensive regression pass against the hybrid `dist` in a maintained browser, including representative AngularJS routes, the Angular component, refresh/deep links, browser history, and duplicate-bootstrap/runtime errors.
+2. Repeat that validation in the test environment across the supported deployment configurations; record failures and coverage rather than treating initial checks as full acceptance.
+3. Verify packaging from a clean build sequence, including the contents of `dist.zip` and the documented legacy-only rollback path; resolve the empty-command failure before relying on `preparedeploy`.
+4. Add or define an automated hybrid smoke check and strengthen `hybrid:verify` when needed to detect broken host references or missing emitted assets.
+5. Before Angular code consumes environment data or owns routes, specify and test those boundaries independently; preserve the current AngularJS route behavior until such a migration is approved.
+6. Keep `grunt build:legacy:prod` available until the hybrid release has passed the agreed regression and deployment gates.
 
 ## Repository references
 
-- [`Gruntfile.js`](Gruntfile.js) — task definitions, clean, connect, usemin, copy, tests, and build ordering
-- [`app/index.html`](app/index.html) — Bower scripts and legacy usemin blocks
-- [`bower.json`](bower.json) — legacy vendor dependency source
-- [`package.json`](package.json) — legacy Node/Grunt/Karma dependency graph
-- [`test/karma.conf.js`](test/karma.conf.js) — legacy test runtime and browser
+- [`Gruntfile.js`](Gruntfile.js) — environment generation, task order, asset copying, hybrid verification, and packaging
+- [`angular/angular.json`](angular/angular.json) — Angular CLI builder, output path, and production configuration
+- [`angular/package.json`](angular/package.json) — Angular build and watch commands and workspace dependencies
+- [`angular/src/main.ts`](angular/src/main.ts) — ngUpgrade registration and hybrid bootstrap
+- [`HYBRID_BOOTSTRAP_SPIKE.md`](HYBRID_BOOTSTRAP_SPIKE.md) — development POC scope and test evidence
+- [`app/index.html`](app/index.html) — shared host template and Angular browser entry references
+- [`test/karma.conf.js`](test/karma.conf.js) — legacy Karma test configuration
