@@ -464,6 +464,14 @@ module.exports = function (grunt) {
                     dest: '<%= yeoman.dist %>'
                 }]
             },
+            angular: {
+                files: [{
+                    expand: true,
+                    cwd: '.tmp/angular/browser',
+                    src: ['**/*', '!index.html'],
+                    dest: '<%= yeoman.dist %>/angular/browser'
+                }]
+            },
             styles: {
                 expand: true,
                 cwd: '<%= yeoman.app %>/styles',
@@ -591,6 +599,9 @@ module.exports = function (grunt) {
         },
 
         exec: {
+          angular_build: {
+            cmd: 'npm --prefix angular run build:production -- --output-hashing=none'
+          },
           postbuild_custom: {
             cmd: function() {
               var res = '';
@@ -722,6 +733,25 @@ module.exports = function (grunt) {
         grunt.file.write(indexPath, html);
     });
 
+    grunt.registerTask('hybrid:verify', 'Verify Angular browser entry bundles were copied', function () {
+        var requiredFiles = [
+            appConfig.dist + '/angular/browser/main.js',
+            appConfig.dist + '/angular/browser/polyfills.js'
+        ];
+
+        requiredFiles.forEach(function (filePath) {
+            if (!grunt.file.exists(filePath)) {
+                grunt.fail.fatal('Required Angular browser bundle not found: ' + filePath);
+            }
+        });
+    });
+
+    grunt.registerTask('hybrid:assemble', [
+        'exec:angular_build',
+        'copy:angular',
+        'hybrid:verify'
+    ]);
+
     grunt.registerTask('build', [
         'clean:dist',
         'wiredep',
@@ -812,6 +842,11 @@ module.exports = function (grunt) {
     grunt.registerTask('build:legacy:prod', [
         'build:prod',
         'legacy:restoreAngularJsBootstrap'
+    ]);
+
+    grunt.registerTask('build:hybrid:prod', [
+        'build:prod',
+        'hybrid:assemble'
     ]);
 
     grunt.registerTask('build:prod2', [
