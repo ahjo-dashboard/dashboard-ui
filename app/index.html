@@ -20,7 +20,7 @@
     <!-- endbuild -->
 </head>
 
-<body id="ng-app" data-ng-app="dashboard">
+<body id="ng-app">
     <!-- IE > 9 because of e.g. pdf.js -->
     <!--[if lte IE 9]>
       <p class="browsehappy">You are using an <strong>outdated</strong> browser. Please <a href="http://browsehappy.com/">upgrade your browser</a> to improve your experience.</p>
@@ -111,6 +111,9 @@
     <!-- APP CONTENT -->
     <ui-view name="appView"></ui-view>
     <toast></toast>
+
+    <script type="module" src="/angular/browser/polyfills.js"></script>
+    <script type="module" src="/angular/browser/main.js"></script>
 </body>
 
 </html>

@@ -6,22 +6,56 @@
 
 describe('Controller: menuCtrl', function () {
 
-  // load the controller's module
   beforeEach(module('dashboard'));
 
-  var test,
-    scope;
+  var test;
+  var scope;
 
-  // Initialize the controller and a mock scope
-  beforeEach(inject(function ($controller, $rootScope) {
+  beforeEach(inject(function ($controller, $rootScope, $q, $httpBackend) {
+
     scope = $rootScope.$new();
-    test = $controller('menuCtrl', {
-      $scope: scope
-      // place here mocked dependencies
+
+    $httpBackend.whenGET('loc/lang-fi.json').respond(200, {});
+
+    var meetingsPromise = $q.when({
+      objects: []
     });
+
+    var signingPromise = $q.when([]);
+
+    var AhjoMeetingsSrvMock = {
+      getMeetings: function () {
+        return meetingsPromise;
+      }
+    };
+
+    var SigningOpenApiMock = {
+      query: function (successCallback) {
+        var response = [];
+
+        response.$promise = signingPromise;
+
+        signingPromise.then(function () {
+          if (successCallback) {
+            successCallback();
+          }
+        });
+
+        return response;
+      }
+    };
+
+    test = $controller('menuCtrl', {
+      $scope: scope,
+      AhjoMeetingsSrv: AhjoMeetingsSrvMock,
+      SigningOpenApi: SigningOpenApiMock
+    });
+
+    scope.$digest();
   }));
 
-  it('should do something', function () {
-    expect(!!test).toBe(true);
+  it('should create the controller', function () {
+    expect(test).toBeDefined();
   });
+
 });

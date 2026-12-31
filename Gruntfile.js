@@ -464,6 +464,14 @@ module.exports = function (grunt) {
                     dest: '<%= yeoman.dist %>'
                 }]
             },
+            angular: {
+                files: [{
+                    expand: true,
+                    cwd: '.tmp/angular/browser',
+                    src: ['**/*', '!index.html'],
+                    dest: '<%= yeoman.dist %>/angular/browser'
+                }]
+            },
             styles: {
                 expand: true,
                 cwd: '<%= yeoman.app %>/styles',
@@ -591,6 +599,9 @@ module.exports = function (grunt) {
         },
 
         exec: {
+          angular_build: {
+            cmd: 'npm --prefix angular run build:production -- --output-hashing=none'
+          },
           postbuild_custom: {
             cmd: function() {
               var res = '';
@@ -661,6 +672,84 @@ module.exports = function (grunt) {
         'autoprefixer',
         'connect:test',
         'karma'
+    ]);
+
+    grunt.registerTask('legacy:restoreAngularJsBootstrap', 'Restore the AngularJS-only production host', function () {
+        var indexPath = appConfig.dist + '/index.html';
+        var html;
+        var bodyTag;
+        var ngAppAttribute;
+        var ngAppValue;
+        var expectedScripts = {
+            '/angular/browser/polyfills.js': 0,
+            '/angular/browser/main.js': 0
+        };
+        var scriptTagPattern = /<script\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>\s*<\/script\s*>/gi;
+
+        if (!grunt.file.exists(indexPath)) {
+            grunt.fail.fatal('Expected production host not found: ' + indexPath);
+        }
+
+        html = grunt.file.read(indexPath);
+        bodyTag = html.match(/<body\b[^>]*>/i);
+        if (!bodyTag) {
+            grunt.fail.fatal('Expected <body> element not found in ' + indexPath);
+        }
+
+        ngAppAttribute = bodyTag[0].match(/\bdata-ng-app(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/i);
+        if (ngAppAttribute) {
+            ngAppValue = ngAppAttribute[1] || ngAppAttribute[2] || ngAppAttribute[3];
+            if (ngAppValue !== 'dashboard') {
+                grunt.fail.fatal('Unexpected data-ng-app value in ' + indexPath);
+            }
+        } else {
+            html = html.replace(bodyTag[0], bodyTag[0].replace(/>$/, ' data-ng-app="dashboard">'));
+        }
+
+        html = html.replace(scriptTagPattern, function (scriptTag, doubleQuotedSrc, singleQuotedSrc, unquotedSrc) {
+            var src = doubleQuotedSrc || singleQuotedSrc || unquotedSrc;
+            var expectedSrc;
+
+            if (!/\btype\s*=\s*(?:"module"|'module'|module)(?=\s|>)/i.test(scriptTag)) {
+                return scriptTag;
+            }
+
+            for (expectedSrc in expectedScripts) {
+                if (Object.prototype.hasOwnProperty.call(expectedScripts, expectedSrc) && src === expectedSrc) {
+                    expectedScripts[expectedSrc] += 1;
+                    return '';
+                }
+            }
+
+            return scriptTag;
+        });
+
+        for (var expectedScript in expectedScripts) {
+            if (Object.prototype.hasOwnProperty.call(expectedScripts, expectedScript) && expectedScripts[expectedScript] !== 1) {
+                grunt.fail.fatal('Expected exactly one Angular module script for ' + expectedScript + ' in ' + indexPath);
+            }
+        }
+
+        grunt.file.write(indexPath, html);
+    });
+
+    grunt.registerTask('hybrid:verify', 'Verify Angular browser entry bundles were copied', function () {
+        var requiredFiles = [
+            appConfig.dist + '/angular/browser/main.js',
+            appConfig.dist + '/angular/browser/polyfills.js'
+        ];
+
+        requiredFiles.forEach(function (filePath) {
+            if (!grunt.file.exists(filePath)) {
+                grunt.fail.fatal('Required Angular browser bundle not found: ' + filePath);
+            }
+        });
+    });
+
+    grunt.registerTask('hybrid:assemble', [
+        'exec:angular_build',
+        'copy:angular',
+        'hybrid:verify'
     ]);
 
     grunt.registerTask('build', [
@@ -748,6 +837,16 @@ module.exports = function (grunt) {
         'newer:jshint',
         'test',
         'build'
+    ]);
+
+    grunt.registerTask('build:legacy:prod', [
+        'build:prod',
+        'legacy:restoreAngularJsBootstrap'
+    ]);
+
+    grunt.registerTask('build:hybrid:prod', [
+        'build:prod',
+        'hybrid:assemble'
     ]);
 
     grunt.registerTask('build:prod2', [
